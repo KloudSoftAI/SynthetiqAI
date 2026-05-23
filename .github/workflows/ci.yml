@@ -1,0 +1,125 @@
+# SynthetiqAI Free — CI/CD Pipeline
+# Runs on every push to main/develop and every pull request to main
+
+name: SynthetiqAI CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+env:
+  PYTHON_VERSION: "3.12"
+  NODE_VERSION: "20"
+
+jobs:
+  backend:
+    name: Backend (Python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python ${{ env.PYTHON_VERSION }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install uv
+        run: pip install uv
+
+      - name: Install dependencies
+        run: uv pip install --system -r requirements.txt
+
+      - name: Install dev dependencies
+        run: uv pip install --system ruff mypy pytest pytest-asyncio httpx
+
+      - name: Lint with ruff
+        run: ruff check . --output-format=github
+
+      - name: Format check with ruff
+        run: ruff format --check .
+
+      - name: Type check with mypy
+        run: mypy . --ignore-missing-imports --no-strict-optional
+        continue-on-error: true
+
+      - name: Run backend tests
+        env:
+          SYNTHETIQ_JWT_SECRET: test-secret-for-ci-only-32-characters-min
+        run: pytest tests/ -v --tb=short --no-header
+
+  frontend:
+    name: Frontend (Node 20 + React)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js ${{ env.NODE_VERSION }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Lint with ESLint
+        run: npm run lint
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+          retention-days: 7
+
+  security:
+    name: Security scan
+    runs-on: ubuntu-latest
+    needs: [backend]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Install safety and bandit
+        run: pip install safety bandit
+
+      - name: Check for known vulnerabilities in dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt --quiet
+          safety check --full-report
+        continue-on-error: true
+
+      - name: Bandit security scan (Python)
+        run: |
+          cd backend
+          bandit -r . -x tests/ -ll
+        continue-on-error: true
+
+      - name: Check for secrets accidentally committed
+        uses: trufflesecurity/trufflehog@v3.88.0
+        with:
+          extra_args: --only-verified
+        continue-on-error: true

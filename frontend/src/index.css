@@ -1,0 +1,19 @@
+@import "tailwindcss";
+
+:root {
+  --teal-primary: #1d9e75;
+  --teal-hover: #0f6e56;
+  --teal-fill: #e1f5ee;
+  --sidebar-bg: #0a2a20;
+}
+
+body {
+  margin: 0;
+  font-family: "DM Sans", system-ui, sans-serif;
+  background: #f8fafc;
+  color: #0f172a;
+}
+
+.font-mono-nhs {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+}
